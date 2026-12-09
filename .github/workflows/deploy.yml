@@ -1,58 +1,96 @@
-name: Build and Deploy
+name: Prepare or deploy chat release
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the verified main-branch release to EC2
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-chat-release
+  cancel-in-progress: false
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
 
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { context: backend, image: chat-backend }
+          - { context: auth-backend, image: chat-auth-backend }
+          - { context: client, image: chat-client }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build and push backend
-        uses: docker/build-push-action@v5
+      - name: Check whether this commit image already exists
+        id: image
+        env:
+          RELEASE_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ github.sha }}
+        run: |
+          if docker manifest inspect "$RELEASE_IMAGE" > /dev/null 2> manifest-error; then
+            echo 'exists=true' >> "$GITHUB_OUTPUT"
+          elif grep -Eiq 'manifest unknown|no such manifest' manifest-error; then
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Unable to check existing image tag' >&2
+            exit 1
+          fi
+      - uses: docker/build-push-action@v5
+        if: steps.image.outputs.exists == 'false'
         with:
-          context: ./HHLD-Chat-App/backend
+          context: ./HHLD-Chat-App/${{ matrix.context }}
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chat-backend:latest
-
-      - name: Build and push auth-backend
-        uses: docker/build-push-action@v5
-        with:
-          context: ./HHLD-Chat-App/auth-backend
-          push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chat-auth-backend:lts
-
-      - name: Build and push frontend
-        uses: docker/build-push-action@v5
-        with:
-          context: ./HHLD-Chat-App/client
-          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
-            NEXT_PUBLIC_API_URL=https://api.35-174-198-179.nip.io
-            NEXT_PUBLIC_AUTH_URL=https://auth.35-174-198-179.nip.io
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/chat-client:lts
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://api.35-174-198-179.nip.io' }}
+            NEXT_PUBLIC_AUTH_URL=${{ vars.NEXT_PUBLIC_AUTH_URL || 'https://auth.35-174-198-179.nip.io' }}
 
   deploy:
-    needs: build-and-push
+    if: inputs.deploy
+    needs: publish
     runs-on: ubuntu-latest
+    environment: production
     steps:
-      - name: Deploy to EC2
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@v4
+      - name: Prepare release files
+        id: files
+        env:
+          HOST_FINGERPRINT: ${{ secrets.EC2_HOST_FINGERPRINT }}
+        run: |
+          test -n "$HOST_FINGERPRINT" || { echo "EC2_HOST_FINGERPRINT is required"; exit 1; }
+          echo "compose=$(base64 -w0 HHLD-Chat-App/docker-compose.prod.yml)" >> "$GITHUB_OUTPUT"
+          echo "script=$(base64 -w0 HHLD-Chat-App/deploy-release.sh)" >> "$GITHUB_OUTPUT"
+      - uses: appleboy/ssh-action@v1.0.3
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          IMAGE_NAMESPACE: ${{ secrets.DOCKERHUB_USERNAME }}
+          RELEASE_COMPOSE: ${{ steps.files.outputs.compose }}
+          RELEASE_SCRIPT: ${{ steps.files.outputs.script }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USERNAME }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          fingerprint: ${{ secrets.EC2_HOST_FINGERPRINT }}
+          command_timeout: 20m
+          envs: RELEASE_SHA,IMAGE_NAMESPACE,RELEASE_COMPOSE,RELEASE_SCRIPT
           script: |
-            cd ~/myapp
-            docker compose pull
-            docker compose up -d
-            docker image prune -f
+            set -eu
+            release="$HOME/myapp/releases/$RELEASE_SHA"
+            mkdir -p "$release"
+            printf '%s' "$RELEASE_COMPOSE" | base64 -d > "$release/docker-compose.prod.yml"
+            printf '%s' "$RELEASE_SCRIPT" | base64 -d > "$release/deploy-release.sh"
+            bash "$release/deploy-release.sh" "$HOME/myapp" "$IMAGE_NAMESPACE" "$RELEASE_SHA"

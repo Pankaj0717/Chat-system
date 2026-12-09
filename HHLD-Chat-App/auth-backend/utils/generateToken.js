@@ -1,3 +1,4 @@
+import { secureSessionCookie } from "../chatOrigins.js";
 import jwt from "jsonwebtoken"
 
 const generateJWTTokenAndSetCookie = (userId, res) => {
@@ -8,7 +9,7 @@ const generateJWTTokenAndSetCookie = (userId, res) => {
         maxAge: 15*24*60*60*1000, //miliseconds
         httpOnly: true,
         sameSite:"strict",
-        secure: false
+        secure: secureSessionCookie()
     })
  }
  

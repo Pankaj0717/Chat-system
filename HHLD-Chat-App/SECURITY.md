@@ -21,4 +21,28 @@ This protects against passive database/Redis readers. It does not protect
 against a malicious or compromised auth server that substitutes public keys
 or serves hostile client code. Verify users' key fingerprints out-of-band
 when protection against server-side impersonation is required.
-h
+
+## Group messaging
+
+Groups and encrypted group messages use separate MongoDB collections. The
+sender wraps a fresh AES-256-GCM message key with each current member's
+RSA-OAEP public key. AES-GCM also authenticates the group ID, sender name,
+message ID, and roster version. The chat service binds the sender to the
+authenticated session and returns only the caller's wrapped key. New members
+receive keys for future messages. Removing a member blocks later reads and
+deliveries. A former member can retain messages and keys they already received.
+
+The auth service issues a separate chat JWT with a 15-minute lifetime. The
+chat service verifies it through the auth service for REST requests and
+Socket.IO connections and closes sockets when it expires. Logging out clears
+the browser session and closes its socket. A copied chat token remains usable
+until expiration. Both services accept an optional `CHAT_CLIENT_ORIGIN`
+override. The chat service also accepts `AUTH_SERVICE_URL`. The production
+URLs are the defaults.
+
+Run `npm test` under `backend` after installing the backend, auth service,
+and client dependencies. The suite uses two Socket.IO servers with in-memory
+MongoDB and Pub/Sub fixtures by default. With `CHAT_TEST_REAL_SERVICES=1`,
+it runs two backend processes using loopback MongoDB on port 27017 and Redis on port 6379. The test creates
+and drops its own randomly named MongoDB database and scopes its Redis
+channel to that test run.

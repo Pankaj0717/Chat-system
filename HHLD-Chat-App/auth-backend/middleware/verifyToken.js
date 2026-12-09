@@ -7,7 +7,10 @@ const verifyToken = (req, res, next) => {
     }
 
     try {
-        const decodedToken = jwt.verify(token, process.env.JWT_SECRET);
+        const decodedToken = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+        if (decodedToken.aud) {
+            return res.status(401).json({ message: "Invalid account session" });
+        }
         req.userId = decodedToken.userId;
         next();
     } catch (error) {

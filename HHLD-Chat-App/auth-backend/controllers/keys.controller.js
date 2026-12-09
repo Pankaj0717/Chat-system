@@ -51,7 +51,8 @@ export const getPublicKey = async (req, res) => {
             return res.status(404).json({ message: "User has no encryption key" });
         }
 
-        return res.json({ publicKey: user.publicKey });
+        const { kty, n, e } = user.publicKey;
+        return res.json({ publicKey: { kty, n, e } });
     } catch (error) {
         console.error("Unable to retrieve public key:", error.message);
         return res.status(500).json({ message: "Unable to retrieve public key" });
@@ -73,7 +74,7 @@ export const registerKeys = async (req, res) => {
                     { publicKey: null }
                 ]
             },
-            { $set: { publicKey, encryptedPrivateKey } }
+            { $set: { publicKey: { kty: "RSA", n: publicKey.n, e: publicKey.e }, encryptedPrivateKey } }
         );
 
         if (result.matchedCount === 0) {
