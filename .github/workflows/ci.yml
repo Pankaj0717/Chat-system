@@ -1,0 +1,57 @@
+name: Chat CI
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    defaults:
+      run:
+        working-directory: HHLD-Chat-App
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: HHLD-Chat-App/*/package-lock.json
+      - name: Install locked dependencies and audit production trees
+        run: |
+          for service in backend auth-backend client api-gateway; do
+            (cd "$service" && npm ci && npm audit --omit=dev --audit-level=high)
+          done
+      - name: Lint frontend
+        run: npm --prefix client run lint
+      - name: Test encryption, permissions and two-instance delivery
+        run: npm --prefix backend test
+        env:
+          CHAT_TEST_REAL_SERVICES: "1"
+  images:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: HHLD-Chat-App
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and inspect images
+        run: bash verify-images.sh

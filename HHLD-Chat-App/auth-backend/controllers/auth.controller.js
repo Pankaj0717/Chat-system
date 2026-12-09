@@ -5,6 +5,9 @@ import generateJWTTokenAndSetCookie from "../utils/generateToken.js";
 const signup = async(req, res) => {
     try {
         const {username, password} = req.body;
+        if (typeof username !== "string" || !username.trim() || typeof password !== "string" || !password) {
+            return res.status(400).json({ message: "Username and password are required" });
+        }
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const foundUser = await User.findOne({username});
@@ -12,8 +15,8 @@ const signup = async(req, res) => {
             return res.status(201).json({message: "Username already exists"});
         } else {
             const user = new User({username: username, password: hashedPassword});
-            generateJWTTokenAndSetCookie(user._id, res);
             await user.save();
+            generateJWTTokenAndSetCookie(user._id, res);
             return res.status(201).json({message: "User registered!"});
         }
 
@@ -26,6 +29,9 @@ const signup = async(req, res) => {
 export const login = async(req, res) => {
     try {
         const {username, password} = req.body;
+        if (typeof username !== "string" || typeof password !== "string") {
+            return res.status(400).json({ message: "Username and password are required" });
+        }
         const foundUser = await User.findOne({username});
         if(!foundUser) {
             return res.status(401).json({message: "Auth failed"});

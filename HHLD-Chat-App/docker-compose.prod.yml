@@ -1,42 +1,47 @@
-version: '3.8'
+x-backend: &backend
+  image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-backend:${RELEASE_SHA:?Set RELEASE_SHA}
+  env_file: ${BACKEND_ENV_FILE:-./runtime/backend.env}
+  environment:
+    PORT: "8080"
+    AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-backend:8081}
+  depends_on:
+    auth-backend:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+
+x-frontend: &frontend
+  image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-client:${RELEASE_SHA:?Set RELEASE_SHA}
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
 
 services:
- backend:
-   image: gaonkarpankaj/chat-backend:latest
-   ports:
-     - "8080:8080"
-
-
- backend2:
-   image: gaonkarpankaj/chat-backend2:lts
-   
-   ports:
-     - "8084:8080"
-
-
- auth-backend:
-   image: gaonkarpankaj/chat-auth-backend:lts
-   
-   ports:
-     - "8081:8081" 
-
-
- frontend:
-   image: gaonkarpankaj/chat-client:lts
-  
-   ports:
-     - "3000:3000"
-   depends_on:
-     - backend # Wait for backend service to be ready before starting frontend
-
-
- frontend2:
-   image: gaonkarpankaj/chat-client2:lts
-   
-   ports:
-     - "3001:3000"
-   depends_on:
-     - backend # Wait for backend service to be ready before starting frontend
-
-
-
+  auth-backend:
+    image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-auth-backend:${RELEASE_SHA:?Set RELEASE_SHA}
+    env_file: ${AUTH_ENV_FILE:-./runtime/auth.env}
+    environment:
+      PORT: "8081"
+    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8081:8081"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  backend:
+    <<: *backend
+    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8080:8080"]
+  backend2:
+    <<: *backend
+    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8084:8080"]
+  frontend:
+    <<: *frontend
+    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:3000:3000"]
+  frontend2:
+    <<: *frontend
+    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:3001:3000"]

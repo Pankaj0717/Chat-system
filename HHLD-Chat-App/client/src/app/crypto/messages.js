@@ -210,6 +210,50 @@ export const encryptMessage = async (text, sender, receiver, ownPublicKey, recei
     };
 };
 
+const groupContext = ({ groupId, sender, messageId, version }) =>
+    textEncoder.encode(JSON.stringify(["group-v1", groupId, sender, messageId, version]));
+
+export async function encryptGroupMessage(text, metadata, publicKeys) {
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: groupContext(metadata) }, key, textEncoder.encode(text)
+    );
+    const rawKey = await crypto.subtle.exportKey("raw", key);
+    const recipients = await Promise.all(publicKeys.map(async ({ username, publicKey }) => {
+        const recipient = await crypto.subtle.importKey(
+            "jwk", publicKey, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+        );
+        const wrapped = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, recipient, rawKey);
+        return { username, wrappedKey: toBase64(new Uint8Array(wrapped)) };
+    }));
+    const { groupId, messageId, version } = metadata;
+    return { groupId, messageId, version, iv: toBase64(iv), ciphertext: toBase64(new Uint8Array(ciphertext)), recipients };
+}
+
+export async function decryptGroupMessage(message, privateJwk) {
+    const privateKey = await crypto.subtle.importKey(
+        "jwk", privateJwk, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"]
+    );
+    const rawKey = await crypto.subtle.decrypt({ name: "RSA-OAEP" }, privateKey, fromBase64(message.wrappedKey));
+    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+    const plaintext = await crypto.subtle.decrypt({
+        name: "AES-GCM", iv: fromBase64(message.iv), additionalData: groupContext(message)
+    }, key, fromBase64(message.ciphertext));
+    return { ...message, text: textDecoder.decode(plaintext) };
+}
+
+export function decryptLiveDirectMessage(message, username, privateJwk) {
+    if (!message || typeof message.sender !== "string" || typeof message.receiver !== "string" ||
+        Object.hasOwn(message, "text") || !message.ciphertext || !message.iv ||
+        !message.senderKey || !message.receiverKey || typeof message.ciphertext !== "string" ||
+        typeof message.iv !== "string" || typeof message.senderKey !== "string" ||
+        typeof message.receiverKey !== "string") {
+        throw new Error("Invalid encrypted live message");
+    }
+    return decryptMessage(message, username, privateJwk);
+}
+
 export const decryptMessage = async (message, username, privateJwk) => {
     if (typeof message.ciphertext !== "string") {
         return message;

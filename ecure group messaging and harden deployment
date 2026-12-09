@@ -1,0 +1,69 @@
+warning: in the working copy of '.github/workflows/deploy.yml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/SECURITY.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/.dockerignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/Dockerfile', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/controllers/auth.controller.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/controllers/keys.controller.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/controllers/session.controller.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/index.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/middleware/verifyToken.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/routes/auth.route.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/routes/users.route.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/auth-backend/utils/generateToken.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/.dockerignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/Dockerfile', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/controllers/msgs.controller.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/db/connectTOMongoDB.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/index.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/package-lock.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/backend/redis/msgsPubSub.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/.dockerignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/Dockerfile', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/next.config.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/package-lock.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/src/app/_components/chatUsers.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/src/app/chat/page.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/src/app/crypto/messages.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/client/tailwind.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/docker-compose.prod.yml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'HHLD-Chat-App/docker-compose.yml', LF will be replaced by CRLF the next time Git touches it
+ .github/workflows/deploy.yml                       |  112 [32m+[m[31m-[m
+ HHLD-Chat-App/.gitignore                           |    4 [32m+[m
+ HHLD-Chat-App/SECURITY.md                          |   26 [32m+[m[31m-[m
+ HHLD-Chat-App/api-gateway/package-lock.json        | 1026 [32m++[m[31m--[m
+ HHLD-Chat-App/api-gateway/package.json             |    4 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/.dockerignore           |   11 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/Dockerfile              |   23 [32m+[m[31m-[m
+ .../auth-backend/controllers/auth.controller.js    |    8 [32m+[m[31m-[m
+ .../auth-backend/controllers/keys.controller.js    |    5 [32m+[m[31m-[m
+ .../auth-backend/controllers/session.controller.js |   27 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/index.js                |   16 [32m+[m[31m-[m
+ .../auth-backend/middleware/verifyToken.js         |    5 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/package-lock.json       | 1608 [32m+++[m[31m---[m
+ HHLD-Chat-App/auth-backend/package.json            |   14 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/routes/auth.route.js    |    5 [32m+[m[31m-[m
+ HHLD-Chat-App/auth-backend/routes/users.route.js   |    4 [32m+[m
+ HHLD-Chat-App/auth-backend/utils/generateToken.js  |    3 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/.dockerignore                |   11 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/Dockerfile                   |   23 [32m+[m[31m-[m
+ .../backend/controllers/msgs.controller.js         |   76 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/db/connectTOMongoDB.js       |    2 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/index.js                     |  129 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/package-lock.json            | 1398 [32m++[m[31m---[m
+ HHLD-Chat-App/backend/package.json                 |   19 [32m+[m[31m-[m
+ HHLD-Chat-App/backend/redis/msgsPubSub.js          |   54 [32m+[m[31m-[m
+ HHLD-Chat-App/client/.dockerignore                 |    9 [32m+[m[31m-[m
+ HHLD-Chat-App/client/Dockerfile                    |   32 [32m+[m[31m-[m
+ HHLD-Chat-App/client/next.config.mjs               |    2 [32m+[m[31m-[m
+ HHLD-Chat-App/client/package-lock.json             | 5459 [32m++++++++++++++[m[31m------[m
+ HHLD-Chat-App/client/package.json                  |   23 [32m+[m[31m-[m
+ .../client/src/app/_components/chatUsers.jsx       |  124 [32m+[m[31m-[m
+ HHLD-Chat-App/client/src/app/chat/page.jsx         |  585 [32m++[m[31m-[m
+ HHLD-Chat-App/client/src/app/crypto/messages.js    |   44 [32m+[m
+ HHLD-Chat-App/client/tailwind.config.js            |    2 [32m+[m[31m-[m
+ HHLD-Chat-App/docker-compose.prod.yml              |   85 [32m+[m[31m-[m
+ HHLD-Chat-App/docker-compose.yml                   |   84 [32m+[m[31m-[m
+ 36 files changed, 6719 insertions(+), 4343 deletions(-)

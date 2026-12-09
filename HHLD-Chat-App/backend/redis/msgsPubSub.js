@@ -23,8 +23,8 @@ const redisOptions = {
   ...(redisTlsSetting === 'false' ? {} : { tls: {} })
 };
 
-const subscriber = new Redis(redisOptions);
-const publisher = new Redis(redisOptions);
+const subscriber = new Redis({ ...redisOptions, autoResubscribe: false });
+const publisher = new Redis({ ...redisOptions, enableOfflineQueue: false, commandTimeout: 4000 });
 
 subscriber.on('error', (error) => {
   console.error('Redis subscriber error:', error.message);
@@ -33,48 +33,26 @@ publisher.on('error', (error) => {
   console.error('Redis publisher error:', error.message);
 });
 
-// When a message is published to a specific channel, 
-// all subscribers that are listening to that channel 
-// receive a copy of the message. 
-// Channels provide a way to categorize messages and allow 
-// subscribers to selectively listen for messages they are interested in.
+export async function checkRedis() {
+  if (subscriber.status !== "ready" || publisher.status !== "ready") throw new Error("Redis unavailable");
+  await publisher.ping();
+}
 
-
-export function subscribe(channel, callback) {
-  subscriber.subscribe(channel, (err, count) => {
-    if (err) {
-      console.log('Error subscribing to channel:', err);
-      return;
-    } 
-    console.log(`Subscribed to ${channel}`);
+export async function subscribe(channel, callback, onResubscribe) {
+  subscriber.on("message", (receivedChannel, message) => {
+    if (receivedChannel === channel) callback(message);
   });
-
-
-  // When a message is received on any subscribed channel,
-  // it checks if the channel matches the specified channel and
-  // calls the provided callback function with the received message
-
-  subscriber.on('message', (subscribedChannel, message) => {
-    if (subscribedChannel === channel) {
-      callback(message);
+  await subscriber.subscribe(channel);
+  subscriber.on("ready", async () => {
+    try {
+      await subscriber.subscribe(channel);
+      onResubscribe?.();
+    } catch (error) {
+      console.error("Unable to restore Redis subscription:", error.message);
     }
   });
 }
 
-
-// Function to unsubscribe from a Redis channel
-export function unsubscribe(channel) {
-  subscriber.unsubscribe(channel, (err, count) => {
-    if (err) {
-      console.error('Error unsubscribing from channel:', err);
-      return;
-    }
-    console.log(`Unsubscribed from ${channel}`);
-  });
-}
-
-
-// Function to publish a message to a Redis channel
 export async function publish(channel, message) {
   try {
     await publisher.publish(channel, message);
