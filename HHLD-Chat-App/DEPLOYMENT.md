@@ -19,12 +19,17 @@ Redis broker, and channel to exchange events.
 
 ## Prepare EC2 before the first SHA release
 
-- Match the existing Compose project name to `myapp`, or set
-  `CHAT_COMPOSE_PROJECT` for the SSH session before running the release script.
-  Confirm host ports 8080, 8084, 8081, 3000, and 3001 and the reverse proxy's
-  network path. Production ports bind to loopback by default. If the proxy
-  runs outside the host network, set `CHAT_BIND_ADDRESS` to an appropriate
-  private address in `~/myapp/release.env`.
+- Keep the existing `~/myapp/Caddyfile` and running `caddy` service.
+  The release script discovers the Compose project, the application network it
+  shares with Caddy, and Caddy's existing `/data` and `/config` volumes.
+  If the running Caddy project label uses a different working directory,
+  export its project name as `CHAT_COMPOSE_PROJECT` before invoking the script.
+  Only Caddy publishes host ports. Its routing continues to use
+  `backend-a`, `backend-b`, `auth-backend`, and `frontend` on the Docker
+  network. Check that the Caddyfile uses port 8080 for both chat services,
+  8081 for auth, and 3000 for the frontend. Set `CHAT_BACKEND_PORT` or
+  `CHAT_AUTH_PORT` in `~/myapp/release.env` if the existing Caddyfile uses
+  different chat or auth ports.
 - Provision `~/myapp/runtime/auth.env` with the existing auth database URI
   and JWT signing secret. Provision `~/myapp/runtime/backend.env` with the
   existing chat database URI and Redis connection settings. Restrict file
@@ -34,17 +39,18 @@ Redis broker, and channel to exchange events.
   the same file. Set `CHAT_CLIENT_ORIGIN` to the allowed HTTPS origin or a
   comma-separated list on both services if the public origins differ from
   the in-code default.
-- The chat service defaults to the private Compose endpoint
-  `http://auth-backend:8081`. Set `AUTH_SERVICE_URL` in
-  `~/myapp/release.env` when the auth service lives outside that network.
+- The chat services use the private auth endpoint at
+  `http://auth-backend:8081` with the configured auth port.
   Match the two backends' `CHAT_REDIS_CHANNEL` values and permit that channel
   in the Redis user's ACL. The health check also needs Redis `PING`.
   Use separate Redis credentials or channels across environments.
 - Verify HTTPS and WebSocket upgrades through the reverse proxy. Verify
   MongoDB permissions for the new group collections and indexes. Existing
   direct conversations need no data migration. Take a MongoDB backup and
-  keep the existing Compose file and all running image digests for the first
-  rollback. Keep a digest-pinned copy of the old Compose stack runnable.
+  keep the original Compose files and their runtime inputs at their existing
+  paths. The first release reads those paths from Caddy's Compose labels and
+  pins the four existing application images by local image ID in
+  `~/myapp/legacy-rollback` before stopping any service.
 - Set `EC2_HOST_FINGERPRINT` from a trusted source and keep the existing
   EC2 SSH and Docker Hub credentials in GitHub secrets. Configure required
   reviewers for the `production` environment. Optional repository variables
@@ -56,11 +62,12 @@ Redis broker, and channel to exchange events.
 
 Run the manual release workflow from `main` after approval. Its default
 publishes the tested commit images without contacting EC2. Choose the
-deployment option to activate a published release. Both chat replicas and
-both frontends use the same release SHA. The host pulls the complete release,
-stops the routed stack, then starts all five containers and waits for
-readiness. This is a maintenance-window cutover. The auth and chat health
-checks cover MongoDB and Redis dependencies, and the frontend checks HTTP.
+deployment option to activate a published release. Both chat replicas use
+the same backend image for the commit SHA. The host pulls the three app
+images, stops the four app containers together, and starts them with health
+checks. Caddy keeps running with its existing image, network, HTTPS
+configuration, and certificate volumes. The release resolves the Caddyfile
+against `~/myapp` even though the Compose file lives under `releases/<sha>`.
 
 Smoke-test sign-in, a WebSocket connection to both backends, direct history
 and sending, group creation and delivery, member removal, and denied access.
@@ -77,8 +84,14 @@ the previous SHA:
 bash ~/myapp/releases/<previous-sha>/deploy-release.sh ~/myapp <image-namespace> <previous-sha>
 ```
 
-For the first SHA release, use the archived digest-pinned Compose file if
-there is no prior SHA marker. Stop the failed release before restarting the
-archived stack. Keep MongoDB and Redis data and all group collections intact.
-The legacy release lacks the new chat API authorization, so restrict ingress
-if restoring that release and prioritize rolling forward.
+With no prior SHA marker, a failed first release automatically restores
+the application from the original Compose files and the pinned local legacy
+images. Keep those files and image aliases available for manual rollback:
+
+```bash
+bash ~/myapp/releases/<current-sha>/deploy-release.sh ~/myapp <image-namespace> legacy
+```
+
+Both rollback paths leave Caddy and the database in place. The legacy release
+lacks the new chat API authorization, so restrict ingress if restoring it
+and prioritize rolling forward.

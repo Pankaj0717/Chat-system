@@ -1,22 +1,11 @@
 x-backend: &backend
   image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-backend:${RELEASE_SHA:?Set RELEASE_SHA}
-  env_file: ${BACKEND_ENV_FILE:-./runtime/backend.env}
+  env_file: ${BACKEND_ENV_FILE:?Set BACKEND_ENV_FILE to the prepared backend file}
   environment:
-    PORT: "8080"
-    AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-backend:8081}
-  depends_on:
-    auth-backend:
-      condition: service_healthy
+    PORT: ${CHAT_BACKEND_PORT:-8080}
+    AUTH_SERVICE_URL: http://auth-backend:${CHAT_AUTH_PORT:-8081}
   healthcheck:
-    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-    interval: 10s
-    timeout: 5s
-    retries: 6
-
-x-frontend: &frontend
-  image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-client:${RELEASE_SHA:?Set RELEASE_SHA}
-  healthcheck:
-    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
     interval: 10s
     timeout: 5s
     retries: 6
@@ -24,24 +13,48 @@ x-frontend: &frontend
 services:
   auth-backend:
     image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-auth-backend:${RELEASE_SHA:?Set RELEASE_SHA}
-    env_file: ${AUTH_ENV_FILE:-./runtime/auth.env}
+    env_file: ${AUTH_ENV_FILE:?Set AUTH_ENV_FILE to the prepared auth file}
     environment:
-      PORT: "8081"
-    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8081:8081"]
+      PORT: ${CHAT_AUTH_PORT:-8081}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6
-  backend:
+  backend-a:
     <<: *backend
-    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8080:8080"]
-  backend2:
+  backend-b:
     <<: *backend
-    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:8084:8080"]
   frontend:
-    <<: *frontend
-    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:3000:3000"]
-  frontend2:
-    <<: *frontend
-    ports: ["${CHAT_BIND_ADDRESS:-127.0.0.1}:3001:3000"]
+    image: ${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/chat-client:${RELEASE_SHA:?Set RELEASE_SHA}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  caddy:
+    image: ${CADDY_IMAGE:?Set CADDY_IMAGE to the existing Caddy image}
+    profiles: [edge]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - type: bind
+        source: ${CHAT_APP_ROOT:?Set CHAT_APP_ROOT to the EC2 app directory}/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_data:/data
+      - caddy_config:/config
+
+networks:
+  default:
+    external: true
+    name: ${CHAT_NETWORK:?Set CHAT_NETWORK to the existing Caddy application network}
+
+volumes:
+  caddy_data:
+    external: true
+    name: ${CADDY_DATA_VOLUME:?Set CADDY_DATA_VOLUME to the existing /data volume}
+  caddy_config:
+    external: true
+    name: ${CADDY_CONFIG_VOLUME:?Set CADDY_CONFIG_VOLUME to the existing /config volume}
