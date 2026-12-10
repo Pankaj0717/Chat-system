@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Avatar } from "./TopBar";
 import { useUsersStore } from "../zustand/useUsersStore";
 import { useChatReceiverStore } from "../zustand/useChatReceiverStore";
 import { useAuthStore } from "../zustand/useAuthStore";
@@ -18,31 +19,41 @@ export default function ChatUsers({ groups, groupId, onGroupSelect, onDirectSele
         if (user) updateChatReceiver(user.username);
     }, [authName, chatReceiver, updateChatReceiver, users]);
 
-    const selectUser = (username) => {
+    function selectUser(username) {
         updateChatReceiver(username);
         sessionStorage.setItem("chat-selected-receiver", username);
         sessionStorage.setItem("chat-selected-receiver-user", authName);
         onDirectSelect(username);
-    };
+    }
 
-    const row = "block w-full rounded-xl bg-blue-100 px-4 py-3 text-left break-words hover:bg-blue-200 aria-[current=true]:bg-blue-300";
+    const directUsers = users.some(({ username }) => username === authName)
+        ? users : [{ username: authName }, ...users];
+
     return (
-        <nav aria-label="Conversations" className="space-y-2 p-3">
-            <button type="button" onClick={onCreate} className="rounded bg-blue-700 px-3 py-2 text-white">
-                New group
-            </button>
-            {groups.map((group) => (
-                <button type="button" key={group._id} aria-current={groupId === group._id}
-                    onClick={() => onGroupSelect(group._id)} className={row}>
-                    {group.name} <span className="text-xs text-slate-700">Group</span>
-                </button>
-            ))}
-            {users.map(({ _id, username }) => (
-                <button type="button" key={_id || username} aria-current={!groupId && chatReceiver === username}
-                    onClick={() => selectUser(username)} className={row}>
-                    {username}
-                </button>
-            ))}
+        <nav aria-label="Conversations" className="conversation-nav">
+            <section aria-labelledby="direct-heading">
+                <h2 id="direct-heading">Direct messages</h2>
+                {directUsers.map(({ _id, username }) => (
+                    <button type="button" key={_id || username} className="conversation-row"
+                        aria-current={!groupId && chatReceiver === username} onClick={() => selectUser(username)}>
+                        <Avatar name={username} />
+                        <span>{username}{username === authName && " (You)"}</span>
+                    </button>
+                ))}
+            </section>
+            <section aria-labelledby="groups-heading">
+                <div className="nav-heading">
+                    <h2 id="groups-heading">Groups</h2>
+                    <button type="button" onClick={onCreate} className="secondary">New group</button>
+                </div>
+                {groups.map((group) => (
+                    <button type="button" key={group._id} className="conversation-row"
+                        aria-current={groupId === group._id} onClick={() => onGroupSelect(group._id)}>
+                        <Avatar name={group.name} />
+                        <span>{group.name}</span>
+                    </button>
+                ))}
+            </section>
         </nav>
     );
 }

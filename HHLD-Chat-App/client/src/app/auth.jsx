@@ -1,121 +1,82 @@
-"use client"
+"use client";
+
 import axios from "axios";
-import React, { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import TopBar from "./_components/TopBar";
 import { useAuthStore } from "./zustand/useAuthStore";
 import { initializeEncryption } from "./crypto/messages";
 
-const Auth
-    = () => {
-        const router = useRouter();
-        const [username, setUserName] = useState('');
-        const [password, setPassword] = useState('');
-        const [errorMessage, setErrorMessage] = useState('');
-        const {updateAuthName} = useAuthStore();
+export default function Auth() {
+    const router = useRouter();
+    const { updateAuthName } = useAuthStore();
+    const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const [pending, setPending] = useState("");
+    const [error, setError] = useState("");
+    const submitting = useRef(false);
 
-        const signUpFunc = async (event) => {
-            event.preventDefault();
-            setErrorMessage('');
+    async function submit(event) {
+        event.preventDefault();
+        if (submitting.current) return;
+        const action = event.nativeEvent.submitter?.value === "signup" ? "signup" : "login";
+        submitting.current = true;
+        setPending(action);
+        setError("");
 
-            try {
-                const res = await axios.post(`${process.env.NEXT_PUBLIC_AUTH_URL}/auth/signup`, {
-                    username: username,
-                    password: password
-                },
-                    {
-                        withCredentials: true
-                    })
-                if (res.data.message === "Username already exists") {
-                    setErrorMessage('Username already exists');
-                } else {
-                    await initializeEncryption(
-                        username,
-                        password,
-                        process.env.NEXT_PUBLIC_AUTH_URL
-                    );
-                    updateAuthName(username);
-                    setPassword('');
-                    router.replace('/chat');
-                }
-            } catch (error) {
-                setErrorMessage(error.response?.data?.message || error.message || 'Unable to sign up. Please try again.');
+        try {
+            const authUrl = process.env.NEXT_PUBLIC_AUTH_URL;
+            const { data } = await axios.post(`${authUrl}/auth/${action}`,
+                { username, password }, { withCredentials: true });
+            if (action === "signup" && data.message === "Username already exists") {
+                throw new Error(data.message);
             }
+            await initializeEncryption(username, password, authUrl);
+            updateAuthName(username);
+            setPassword("");
+            router.replace("/chat");
+        } catch (failure) {
+            setError(failure.response?.data?.message || failure.message ||
+                (action === "signup" ? "Unable to sign up." : "Unable to log in."));
+            submitting.current = false;
+            setPending("");
         }
-
-        const loginFunc = async (event) => {
-            setErrorMessage('');
-
-            try {
-                const res = await axios.post(`${process.env.NEXT_PUBLIC_AUTH_URL}/auth/login`, {
-                    username: username,
-                    password: password
-                },
-                    {
-                        withCredentials: true
-                    })
-                await initializeEncryption(
-                    username,
-                    password,
-                    process.env.NEXT_PUBLIC_AUTH_URL
-                );
-                updateAuthName(username);
-                setPassword('');
-                router.replace('/chat');
-            } catch (error) {
-                setErrorMessage(error.response?.data?.message || error.message || 'Unable to log in. Please check your details and try again.');
-            }
-        }
-
-
-        return (
-            <div>
-                <div className="flex min-h-full flex-col justify-center px-6 py-12 lg:px-8">
-                    <div className="mt-10 sm:mx-auto sm:w-full sm:max-w-sm">
-                        <form className="space-y-6" onSubmit={signUpFunc}>
-                            <div>
-                                <label htmlFor="username" className="block text-sm font-medium leading-6 text-gray-900">Username</label>
-                                <div className="mt-2">
-                                    <input id="username"
-                                        name="username"
-                                        type="text"
-                                        value={username}
-                                        onChange={(e) => setUserName(e.target.value)}
-                                        autoComplete="username"
-                                        required className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6" />
-                                </div>
-                            </div>
-
-                            <div>
-                                <div className="flex items-center justify-between">
-                                    <label htmlFor="password"
-                                        className="block text-sm font-medium leading-6 text-gray-900">Password</label>
-
-                                </div>
-                                <div className="mt-2">
-                                    <input id="password"
-                                        name="password"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        type="password" autoComplete="current-password" required className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6" />
-                                </div>
-                            </div>
-
-                            {errorMessage && (
-                                <p className="text-sm text-red-600" role="alert">{errorMessage}</p>
-                            )}
-
-                            <div className='flex'>
-                                <button type="submit" className="m-3 flex w-1/2 justify-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold leading-6 text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">Sign Up</button>
-                                <button onClick={loginFunc} type="button" className="m-3 flex w-1/2 justify-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold leading-6 text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">Login</button>
-                            </div>
-                        </form>
-
-
-                    </div>
-                </div>
-
-            </div>
-        )
     }
 
-export default Auth
+    return (
+        <div className="auth-shell">
+            <TopBar />
+            <main className="auth-main">
+                <form className="auth-card" onSubmit={submit} aria-busy={Boolean(pending)}>
+                    <h1>Log in or sign up</h1>
+                    <label htmlFor="username">Username</label>
+                    <input id="username" name="username" autoComplete="username" required
+                        disabled={Boolean(pending)} value={username} onChange={(event) => setUsername(event.target.value)} />
+                    <label htmlFor="password">Password</label>
+                    <div className="password-field">
+                        <input id="password" name="password" autoComplete="current-password" required
+                            type={showPassword ? "text" : "password"} disabled={Boolean(pending)}
+                            value={password} onChange={(event) => setPassword(event.target.value)} />
+                        <button type="button" className="secondary" aria-controls="password"
+                            onClick={() => setShowPassword(!showPassword)}>
+                            {showPassword ? "Hide" : "Show"}<span className="sr-only"> password</span>
+                        </button>
+                    </div>
+                    {error && <p className="error" role="alert">{error}</p>}
+                    {pending && <p className="muted" role="status">
+                        {pending === "login" ? "Logging in…" : "Creating your account…"}
+                    </p>}
+                    <div className="auth-actions">
+                        <button name="action" value="login" type="submit" className="primary" disabled={Boolean(pending)}>
+                            Log in
+                        </button>
+                        <button name="action" value="signup" type="submit" className="secondary" disabled={Boolean(pending)}>
+                            Sign up
+                        </button>
+                    </div>
+                </form>
+            </main>
+        </div>
+    );
+}
