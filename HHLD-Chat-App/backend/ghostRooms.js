@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, randomInt, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { json, Router } from "express";
 
@@ -9,14 +9,18 @@ const rateScript = `
     return count
 `;
 const durations = new Set([15, 60, 1440]);
-const roomIdPattern = /^[A-Za-z0-9_-]{22}$/;
+const roomIdPattern = /^(?:[A-Za-z0-9_-]{22}|g[A-Za-z0-9_-]{22})$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const base64url = /^[A-Za-z0-9_-]+$/;
 const random = (size) => randomBytes(size).toString("base64url");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const roomName = (id) => "ghost:" + id;
-const roomKey = (id) => "ghost:{" + id + "}";
+const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const codePattern = /^[A-HJ-NP-Z2-9]{6}$/;
+const makeCode = () => Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
+const roomKey = (id) => id.length === 23 ? "ghost:{codes}:room:" + id : "ghost:{" + id + "}";
+const codeKey = (code) => "ghost:{codes}:code:" + code;
 
 function invitationVerifier(value) {
     if (!encoded(value, 91, 91)) throw fail(400, "Invalid invitation verifier");
@@ -52,10 +56,11 @@ export function registerGhostRooms({ app, io, redis, channel }) {
     const router = Router();
     const namespace = io.of("/ghost");
 
-    async function run(operation, id, input = {}, challenge) {
+    async function run(operation, id, input = {}, challenge, code) {
         if (typeof id !== "string" || !roomIdPattern.test(id)) throw fail(400, "Invalid room ID");
         const keys = [roomKey(id)];
         if (challenge) keys.push(roomKey(id) + ":proof:" + challenge);
+        if (code) keys.push(codeKey(code));
         const result = JSON.parse(await redis.eval(roomScript, keys.length, ...keys,
             operation, id, channel, JSON.stringify(input)));
         if (result.status) throw fail(result.status, result.message);
@@ -63,7 +68,7 @@ export function registerGhostRooms({ app, io, redis, channel }) {
     }
 
     async function limit(key, max, window) {
-        if (await redis.eval(rateScript, 1, "ghost:rate:" + digest(key), window) > max) {
+        if (await redis.eval(rateScript, 1, "ghost:rate:" + digest(JSON.stringify([channel, key])), window) > max) {
             throw fail(429, "Too many requests. Try again shortly.");
         }
     }
@@ -94,13 +99,63 @@ export function registerGhostRooms({ app, io, redis, channel }) {
             throw fail(400, "Choose a nickname and a supported room lifetime");
         }
         const { nickname, name, minutes, verifier } = req.body;
-        const id = random(16);
+        const id = "g" + random(16);
         invitationVerifier(verifier);
         const { token, input } = guest(nickname, true);
-        const result = await run("create", id, {
-            ...input, name: label(name, 64), duration: minutes * 60000, verifier
-        });
-        res.status(201).json({ ...result, token });
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+            const code = makeCode();
+            try {
+                const result = await run("create", id, {
+                    ...input, name: label(name, 64), duration: minutes * 60000, verifier, code
+                }, undefined, code);
+                return res.status(201).json({ ...result, token });
+            } catch (error) {
+                if (error.status !== 409) throw error;
+            }
+        }
+        throw fail(503, "Could not allocate a room code");
+    });
+
+    const bearer = (req) => credential(req.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1]);
+
+    router.post("/code/request", async (req, res) => {
+        await limit("code-guess:" + req.ip, 30, 60000);
+        const { code, nickname, publicKey } = req.body || {};
+        if (!exactFields(req.body, ["code", "nickname", "publicKey"]) ||
+            typeof code !== "string" || !codePattern.test(code)) throw fail(400, "Invalid room code");
+        const name = label(nickname, 32, true);
+        invitationVerifier(publicKey);
+        const id = await redis.get(codeKey(code));
+        if (!id) throw fail(404, "Room code unavailable");
+        const token = random(32);
+        const requestId = random(16);
+        const result = await run("codeRequest", id, {
+            requestId, nickname: name, publicKey, credential: digest(token)
+        }, undefined, code);
+        res.status(201).json({ ...result, roomId: id, requestId, token });
+    });
+
+    router.get("/:id/code/:requestId", async (req, res) => {
+        res.json(await run("codePoll", req.params.id, { requestId: req.params.requestId, credential: bearer(req) }));
+    });
+
+    router.get("/:id/code", async (req, res) => {
+        res.json(await run("codeList", req.params.id, { credential: bearer(req) }));
+    });
+
+    router.post("/:id/code/:requestId", async (req, res) => {
+        const { step, publicKey, iv, ciphertext } = req.body || {};
+        if (step === "offer" && exactFields(req.body, ["step", "publicKey"])) {
+            invitationVerifier(publicKey);
+        } else if (step === "approve" && exactFields(req.body, ["step", "iv", "ciphertext"]) &&
+            encoded(iv, 12, 12) && encoded(ciphertext, 32, 1024)) {
+            // Only an authenticated ciphertext envelope is accepted.
+        } else if (step !== "deny" || !exactFields(req.body, ["step"])) {
+            throw fail(400, "Invalid approval");
+        }
+        res.json(await run("codeHost", req.params.id, {
+            ...req.body, requestId: req.params.requestId, credential: bearer(req)
+        }));
     });
 
     router.post("/:id/challenge", async (req, res) => {
@@ -132,8 +187,10 @@ export function registerGhostRooms({ app, io, redis, channel }) {
         ["get", "/:id", "get"], ["delete", "/:id/membership", "leave"], ["delete", "/:id", "burn"]
     ]) {
         router[method](path, async (req, res) => {
-            const token = req.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
-            res.json(await run(operation, req.params.id, { credential: credential(token) }));
+            const input = { credential: bearer(req) };
+            const id = req.params.id;
+            const code = operation === "burn" ? (await run("get", id, input)).room.shortCode : undefined;
+            res.json(await run(operation, id, input, undefined, code));
         });
     }
 

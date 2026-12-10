@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CodeHost } from "./CodeApproval";
 import io from "socket.io-client";
 import TopBar, { Avatar } from "../_components/TopBar";
 import { decryptGhostMessage, encryptGhostMessage } from "../crypto/ghost";
@@ -153,6 +154,11 @@ export default function GhostRoom({ session, onExit }) {
             <div className="chat-layout ghost-layout">
                 <aside className="sidebar ghost-sidebar" aria-label="Room information">
                     <h2>Invitation</h2>
+                    {room.shortCode && <>
+                        <label htmlFor="short-room-code">Room code</label>
+                        <input id="short-room-code" value={room.shortCode} readOnly />
+                        <button type="button" className="secondary" onClick={() => copy(room.shortCode, "Room code")}>Copy room code</button>
+                    </>}
                     <input ref={linkField} aria-label="Invitation link" value={link} readOnly />
                     <div className="ghost-actions">
                         <button type="button" className="secondary" onClick={() => copy(link, "Link")}>Copy link</button>
@@ -174,6 +180,7 @@ export default function GhostRoom({ session, onExit }) {
                             ))}
                         </ul>
                     </details>
+                    {member.host && room.shortCode && <CodeHost roomId={id} token={token} invitation={code} />}
                 </aside>
                 <main className="conversation">
                     <header className="conversation-header ghost-header">

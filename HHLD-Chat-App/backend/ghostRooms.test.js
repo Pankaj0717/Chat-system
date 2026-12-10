@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -7,13 +8,15 @@ import Redis from "ioredis";
 import { createChatServer } from "./app.js";
 import {
     createInvitationCredential, createRoomKey, decryptGhostMessage, encryptGhostMessage, importRoomKey,
-    invitationCode, parseInvitation, signInvitation
+    invitationCode, parseInvitation, signInvitation, createCodeExchange, codeExchange, sealCodeInvitation, openCodeInvitation
 } from "../client/src/app/crypto/ghost.js";
 
 const { io: connect } = createRequire(new URL("../client/package.json", import.meta.url))("socket.io-client");
 const redisUrl = process.env.GHOST_TEST_REDIS_URL ||
     (process.env.CHAT_TEST_REAL_SERVICES === "1" ? "redis://127.0.0.1:6379" : null);
-const roomKeyName = (id) => "ghost:{" + id + "}";
+const roomKeyName = (id) => "ghost:{codes}:room:" + id;
+const codeKeyName = (code) => "ghost:{codes}:code:" + code;
+const roomScript = readFileSync(new URL("./redis/ghostRoom.lua", import.meta.url), "utf8");
 const origin = "http://localhost:3000";
 
 test("anonymous Ghost Rooms enforce access and expire across two replicas with Redis", {
@@ -23,6 +26,7 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
     const channel = "ghost-test:" + randomUUID();
     const redis = new Redis(redisUrl, { retryStrategy: () => null, commandTimeout: 3000 });
     const roomIds = [];
+    const roomCodes = [];
     const audited = [];
     const sockets = [];
     const subscribers = [];
@@ -33,7 +37,7 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
         await Promise.all(servers.map(({ io }) => io.close()));
         for (const subscriber of subscribers) subscriber.disconnect();
         try {
-            if (roomIds.length) await redis.del(...roomIds.map(roomKeyName));
+            if (roomIds.length) await redis.del(...roomIds.map(roomKeyName), ...roomCodes.map(codeKeyName));
         } finally {
             redis.disconnect();
         }
@@ -108,6 +112,8 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
             method: "POST", body: { nickname: "Host", name, minutes, verifier }, status: 201
         });
         roomIds.push(created.room.id);
+        roomCodes.push(created.room.shortCode);
+        assert.match(created.room.shortCode, /^[A-HJ-NP-Z2-9]{6}$/);
         assert.equal(created.room.expiresAt - created.room.serverTime, minutes * 60000);
         assert.equal(created.member.host, true);
         assert.equal(created.invitation, undefined);
@@ -123,6 +129,23 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
         const nonce = await challenge(base, path);
         const proof = await signInvitation(host.invitation, host.room.id, nonce, nickname);
         return request(base, path + "/join", { method: "POST", body: { nickname, challenge: nonce, proof } });
+    }
+
+    // A room created before short codes still uses its old ID and Redis key.
+    const legacyId = randomBytes(16).toString("base64url");
+    const legacyKey = "ghost:{" + legacyId + "}";
+    const legacy = await createInvitationCredential();
+    const legacyCode = invitationCode(legacyId, legacy.invitation, createRoomKey());
+    assert.equal(parseInvitation(legacyCode).roomId, legacyId);
+    await redis.set(legacyKey, JSON.stringify({
+        name: "Legacy room", expiresAt: Date.now() + 60000, verifier: legacy.verifier, version: 1, members: {}
+    }), "PX", 60000);
+    try {
+        const legacyGuest = await join(second, { room: { id: legacyId }, invitation: legacy.invitation }, "Legacy Guest");
+        assert.equal(legacyGuest.room.name, "Legacy room");
+        assert.equal(legacyGuest.room.shortCode, undefined);
+    } finally {
+        await redis.del(legacyKey);
     }
 
     const roomKey = createRoomKey();
@@ -161,6 +184,45 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
     assert.equal(guest.member.host, false);
     const bob = await memberSocket(second, id, guest.token);
     await request(second, path, { method: "DELETE", token: guest.token, status: 403 });
+    const shortCode = host.room.shortCode;
+    const mapping = codeKeyName(shortCode);
+    assert.equal(await redis.get(mapping), id);
+    assert.equal(await redis.pexpiretime(mapping), await redis.pexpiretime(roomKeyName(id)));
+    const colliding = "collision-test";
+    const collision = JSON.parse(await redis.eval(roomScript, 2, roomKeyName(colliding), mapping,
+        "create", colliding, channel, "{}"));
+    assert.equal(collision.status, 409);
+    assert.equal(await redis.get(mapping), id);
+    assert.equal(await redis.exists(roomKeyName(colliding)), 0);
+
+    const codeGuest = await createCodeExchange();
+    const pending = await request(second, "/code/request", {
+        method: "POST", body: { code: shortCode, nickname: "Code Guest", publicKey: codeGuest.publicKey }, status: 201
+    });
+    const codePath = path + "/code/" + pending.requestId;
+    assert.equal((await request(first, path + "/code", { token: host.token })).requests[0].guestKey, codeGuest.publicKey);
+    await request(second, codePath, { token: guest.token, status: 403 });
+    await request(first, codePath, { method: "POST", token: guest.token, body: { step: "deny" }, status: 403 });
+    const hostExchange = await createCodeExchange();
+    const hostProof = await codeExchange(hostExchange, codeGuest.publicKey, id, pending.requestId, true);
+    await request(first, codePath, { method: "POST", token: host.token,
+        body: { step: "offer", publicKey: hostExchange.publicKey } });
+    const offered = await request(second, codePath, { token: pending.token });
+    assert.equal(offered.ciphertext, undefined);
+    const guestProof = await codeExchange(codeGuest, offered.hostKey, id, pending.requestId, false);
+    assert.equal(hostProof.safetyCode, guestProof.safetyCode);
+    const sealed = await sealCodeInvitation(code, hostProof);
+    await request(first, codePath, { method: "POST", token: host.token,
+        body: { step: "approve", ...sealed } });
+    const approval = await request(second, codePath, { token: pending.token });
+    const decrypted = await openCodeInvitation(approval, guestProof);
+    assert.equal(decrypted, code);
+    const wrongExchange = await createCodeExchange();
+    await assert.rejects(openCodeInvitation(approval,
+        await codeExchange(wrongExchange, offered.hostKey, id, pending.requestId, false)));
+    const approvedGuest = await join(second, { room: host.room, invitation: parseInvitation(decrypted).invitation }, "Code Guest");
+    assert.equal(approvedGuest.member.nickname, "Code Guest");
+    await request(second, path + "/membership", { method: "DELETE", token: approvedGuest.token });
 
     const plaintext = "sensitive browser-only message 🗝";
     const hostKey = await importRoomKey(roomKey);
@@ -210,6 +272,11 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
     await request(first, path, { method: "DELETE", token: host.token });
     await ended;
     assert.equal(await redis.exists(roomKeyName(id)), 0);
+    assert.equal(await redis.exists(mapping), 0);
+    await request(second, codePath, { token: pending.token, status: 410 });
+    await request(second, "/code/request", {
+        method: "POST", body: { code: shortCode, nickname: "Guest", publicKey: codeGuest.publicKey }, status: 404
+    });
     await request(second, path + "/join", {
         method: "POST", body: joinBody, status: 410
     });
@@ -230,10 +297,18 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
     const [seconds, micros] = await redis.time();
     ttlState.expiresAt = Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) + 1000;
     await redis.set(ttlKey, JSON.stringify(ttlState), "PXAT", ttlState.expiresAt);
+    await redis.pexpireat(codeKeyName(ttlRoom.room.shortCode), ttlState.expiresAt);
     const expiring = await memberSocket(first, ttlRoom.room.id, ttlRoom.token);
     await once(expiring, "ghost ended", { signal: AbortSignal.timeout(3000) });
     await request(second, "/" + ttlRoom.room.id + "/join", {
         method: "POST", body: joinBody, status: 410
     });
     assert.equal(await redis.exists(ttlKey), 0);
+    assert.equal(await redis.exists(codeKeyName(ttlRoom.room.shortCode)), 0);
+    for (let i = 0; i < 30; i += 1) {
+        await request(i % 2 ? first : second, "/code/request", {
+            method: "POST", body: { code: shortCode, nickname: "Guess", publicKey: codeGuest.publicKey },
+            status: i < 28 ? 404 : 429
+        });
+    }
 });

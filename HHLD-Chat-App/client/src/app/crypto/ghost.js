@@ -1,7 +1,7 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const prefix = "ghost1";
-const roomIdPattern = /^[A-Za-z0-9_-]{22}$/;
+const roomIdPattern = /^(?:[A-Za-z0-9_-]{22}|g[A-Za-z0-9_-]{22})$/;
 const invitationPattern = /^[A-Za-z0-9_-]{80,256}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 
@@ -73,4 +73,43 @@ export async function decryptGhostMessage(message, key, roomId) {
         name: "AES-GCM", iv: decode(message.iv), additionalData: context(roomId, message.sender.id)
     }, key, decode(message.ciphertext));
     return decoder.decode(plaintext);
+}
+
+export async function createCodeExchange() {
+    const { privateKey, publicKey } = await crypto.subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]
+    );
+    return { privateKey, publicKey: encode(await crypto.subtle.exportKey("spki", publicKey)) };
+}
+
+export async function codeExchange(local, remote, roomId, requestId, host) {
+    const publicKey = await crypto.subtle.importKey(
+        "spki", decode(remote), { name: "ECDH", namedCurve: "P-256" }, false, []
+    );
+    const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, local.privateKey, 256);
+    const material = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const peers = host ? [remote, local.publicKey] : [local.publicKey, remote];
+    const context = encoder.encode(JSON.stringify(["ghost-code1", roomId, requestId, ...peers]));
+    const salt = await crypto.subtle.digest("SHA-256", context);
+    const parameters = (purpose) => ({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode(purpose) });
+    const key = await crypto.subtle.deriveKey(parameters("invitation"), material,
+        { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const safety = await crypto.subtle.deriveBits(parameters("safety-code"), material, 48);
+    const safetyCode = Array.from(new Uint8Array(safety), (byte) => byte.toString(16).padStart(2, "0"))
+        .join("").toUpperCase().match(/.{4}/g).join("-");
+    return { key, safetyCode, context };
+}
+
+export async function sealCodeInvitation(invitation, { key, context }) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: context }, key, encoder.encode(invitation)
+    );
+    return { iv: encode(iv), ciphertext: encode(ciphertext) };
+}
+
+export async function openCodeInvitation({ iv, ciphertext }, { key, context }) {
+    return decoder.decode(await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: decode(iv), additionalData: context }, key, decode(ciphertext)
+    ));
 }

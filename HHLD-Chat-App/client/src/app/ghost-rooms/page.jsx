@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import TopBar from "../_components/TopBar";
-import { createInvitationCredential, createRoomKey, importRoomKey, invitationCode, parseInvitation, signInvitation } from "../crypto/ghost";
+import { createCodeExchange, createInvitationCredential, createRoomKey, importRoomKey, invitationCode, parseInvitation, signInvitation } from "../crypto/ghost";
+import { CodeGuest } from "./CodeApproval";
 import GhostRoom from "./GhostRoom";
 
 import { ghostRequest } from "./ghostApi";
 
 export default function GhostRooms() {
+    const [codeRequest, setCodeRequest] = useState(null);
     const [session, setSession] = useState(null);
     const [pending, setPending] = useState("");
     const [error, setError] = useState("");
@@ -24,6 +26,19 @@ export default function GhostRooms() {
         joinNickname.current.focus();
         // The invitation is prefilled without auto-joining or sending the fragment.
     }, []);
+
+    async function joinSecure(value, nickname, expectedRoomId) {
+        const { roomId, invitation, roomKey } = parseInvitation(value);
+        if (expectedRoomId && expectedRoomId !== roomId) throw new Error("Invitation does not match this room.");
+        const key = await importRoomKey(roomKey);
+        const { challenge } = await ghostRequest("/" + roomId + "/challenge", { method: "POST" });
+        const proof = await signInvitation(invitation, roomId, challenge, nickname);
+        const result = await ghostRequest("/" + roomId + "/join", {
+            method: "POST", body: { nickname, challenge, proof }
+        });
+        setCodeRequest(null);
+        setSession({ ...result, key, code: invitationCode(roomId, invitation, roomKey) });
+    }
 
     async function enter(event, action) {
         event.preventDefault();
@@ -46,14 +61,16 @@ export default function GhostRooms() {
                 const code = invitationCode(result.room.id, invitation, roomKey);
                 setSession({ room: result.room, member: result.member, token: result.token, key, code });
             } else {
-                const { roomId, invitation, roomKey } = parseInvitation(invitationField.current.value);
-                const key = await importRoomKey(roomKey);
-                const { challenge } = await ghostRequest("/" + roomId + "/challenge", { method: "POST" });
-                const proof = await signInvitation(invitation, roomId, challenge, nickname);
-                const result = await ghostRequest("/" + roomId + "/join", {
-                    method: "POST", body: { nickname, challenge, proof }
-                });
-                setSession({ ...result, key, code: invitationCode(roomId, invitation, roomKey) });
+                const value = invitationField.current.value.trim();
+                if (/^[A-HJ-NP-Z2-9]{6}$/i.test(value)) {
+                    const exchange = await createCodeExchange();
+                    const result = await ghostRequest("/code/request", {
+                        method: "POST", body: { nickname, code: value.toUpperCase(), publicKey: exchange.publicKey }
+                    });
+                    setCodeRequest({ ...result, exchange, nickname });
+                } else {
+                    await joinSecure(value, nickname);
+                }
             }
         } catch (failure) {
             setError(failure.message);
@@ -77,6 +94,7 @@ export default function GhostRooms() {
                 <h1>Ghost Rooms</h1>
                 {notice && <p role="status" className="muted">{notice}</p>}
                 {error && <p role="alert" className="error">{error}</p>}
+                {codeRequest ? <CodeGuest request={codeRequest} onJoin={joinSecure} onCancel={() => setCodeRequest(null)} /> :
                 <div className="ghost-forms">
                     <form method="post" className="auth-card ghost-create" onSubmit={(event) => enter(event, "create")} aria-busy={pending === "create"}>
                         <h2>Create Room</h2>
@@ -98,14 +116,14 @@ export default function GhostRooms() {
                         <h2>Join Room</h2>
                         <label htmlFor="join-nickname">Nickname</label>
                         <input id="join-nickname" name="nickname" ref={joinNickname} maxLength={32} required />
-                        <label htmlFor="room-invitation">Invitation link or code</label>
+                        <label htmlFor="room-invitation">Room code or secure invitation link</label>
                         <input id="room-invitation" ref={invitationField}
                             maxLength={2048} autoComplete="off" spellCheck={false} required />
                         <button className="primary" disabled={Boolean(pending)}>
                             {pending === "join" ? "Joining…" : "Join Room"}
                         </button>
                     </form>
-                </div>
+                </div>}
             </main>
         </div>
     );
