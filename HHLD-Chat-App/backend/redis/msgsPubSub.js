@@ -26,6 +26,8 @@ const redisOptions = {
 const subscriber = new Redis({ ...redisOptions, autoResubscribe: false });
 const publisher = new Redis({ ...redisOptions, enableOfflineQueue: false, commandTimeout: 4000 });
 
+export const redisCommands = publisher;
+
 subscriber.on('error', (error) => {
   console.error('Redis subscriber error:', error.message);
 });

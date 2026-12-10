@@ -48,7 +48,7 @@ export default function Auth() {
         <div className="auth-shell">
             <TopBar />
             <main className="auth-main">
-                <form className="auth-card" onSubmit={submit} aria-busy={Boolean(pending)}>
+                <form method="post" className="auth-card" onSubmit={submit} aria-busy={Boolean(pending)}>
                     <h1>Log in or sign up</h1>
                     <label htmlFor="username">Username</label>
                     <input id="username" name="username" autoComplete="username" required

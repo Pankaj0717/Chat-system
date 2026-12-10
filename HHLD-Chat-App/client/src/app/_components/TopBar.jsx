@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
+
+import { useAuthStore } from "../zustand/useAuthStore";
 
 export function Avatar({ name }) {
     const initials = name.trim().split(/\s+/).slice(0, 2)
@@ -8,7 +11,8 @@ export function Avatar({ name }) {
     return <span className="avatar" aria-hidden="true">{initials}</span>;
 }
 
-export default function TopBar({ username, onLogout, signingOut }) {
+export default function TopBar({ username, onLogout, signingOut, ghostPage, roomActive }) {
+    const signedIn = useAuthStore((state) => Boolean(state.authName));
     const themeControl = useRef(null);
 
     useEffect(() => {
@@ -27,9 +31,8 @@ export default function TopBar({ username, onLogout, signingOut }) {
         <header className="top-bar">
             <span className="app-name">Chat</span>
             <div className="top-actions">
-                <button type="button" className="top-control" disabled title="Coming soon">
-                    Ghost Rooms <small>· Soon</small>
-                </button>
+                {ghostPage ? !roomActive && <Link className="top-control" href={signedIn ? "/chat" : "/"}>Main chat</Link> :
+                    <Link className="top-control" href="/ghost-rooms">Ghost Rooms</Link>}
                 <select ref={themeControl} aria-label="Color theme" defaultValue="dark"
                     className="top-control" onChange={changeTheme}>
                     <option value="dark">Dark</option>
