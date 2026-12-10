@@ -1,8 +1,14 @@
 # Ghost Rooms V1
 
-Open **Ghost Rooms** from the sign-in screen or chat dashboard. Create a room with a guest nickname, an optional name and a lifetime of 15 minutes, 1 hour or 24 hours. Share the invitation link or full invitation code privately. Guests choose their own nicknames and join without an account.
+Open **Ghost Rooms** from the sign-in screen or chat dashboard. Create a room with a guest nickname, an optional name and a lifetime of 15 minutes, 1 hour or 24 hours. Share the secure invitation link or full invitation code privately. You can also share the six-character room code to receive a join request. Guests choose their own nicknames and join without an account.
 
 The host can burn the room for everyone. The participant list shows joined guest sessions, including temporarily disconnected guests. Leaving revokes that session. Host controls live in the browser tab. If the host leaves or reloads, the room stays available until it expires.
+
+## Joining with a room code
+
+Enter the room code and a nickname. The host starts verification, and both browsers show a safety code. Compare the entire safety code in a trusted call or conversation. The host approves only if it matches, and the guest confirms the same comparison before joining. Decline or cancel if it differs. A room code identifies a room and cannot decrypt messages or authorize a guest by itself.
+
+Each request uses ephemeral P-256 ECDH. HKDF derives separate values for the safety code and the AES-GCM key that encrypts the secure invitation. The transcript binds the exchange to the room, request and both public keys. The server relays public keys and ciphertext. Room-code lookups are rate-limited across replicas. Redis reserves codes atomically, applies the room's expiration to the mapping and deletes the mapping when the host burns the room.
 
 ## Implementation
 
