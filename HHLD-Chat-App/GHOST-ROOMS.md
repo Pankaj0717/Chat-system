@@ -1,14 +1,16 @@
 # Ghost Rooms V1
 
-Open **Ghost Rooms** from the sign-in screen or chat dashboard. Create a room with a guest nickname, an optional name and a lifetime of 15 minutes, 1 hour or 24 hours. Share the secure invitation link or full invitation code privately. You can also share the six-character room code to receive a join request. Guests choose their own nicknames and join without an account.
+Open **Ghost Rooms** from the sign-in screen or chat dashboard. Create a room with a guest nickname, an optional name and a lifetime of 15 minutes, 1 hour or 24 hours. Share the secure invitation link or full invitation code privately. You can also share the six-character room code for automatic joining. Guests choose their own nicknames and join without an account.
 
 The host can burn the room for everyone. The participant list shows joined guest sessions, including temporarily disconnected guests. Leaving revokes that session. Host controls live in the browser tab. If the host leaves or reloads, the room stays available until it expires.
 
 ## Joining with a room code
 
-Enter the room code and a nickname. The host starts verification, and both browsers show a safety code. Compare the entire safety code in a trusted call or conversation. The host approves only if it matches, and the guest confirms the same comparison before joining. Decline or cancel if it differs. A room code identifies a room and cannot decrypt messages or authorize a guest by itself.
+Enter the room code and a nickname. The host browser automatically sends an encrypted invitation to the guest browser. Keep the host's room open and online for code joins. A suspended or closed tab cannot respond. Secure invitation links still work while the host is offline, until the room expires or is burned.
 
-Each request uses ephemeral P-256 ECDH. HKDF derives separate values for the safety code and the AES-GCM key that encrypts the secure invitation. The transcript binds the exchange to the room, request and both public keys. The server relays public keys and ciphertext. Room-code lookups are rate-limited across replicas. Redis reserves codes atomically, applies the room's expiration to the mapping and deletes the mapping when the host burns the room.
+Each request uses ephemeral P-256 ECDH. HKDF derives a fresh AES-GCM key that wraps the invitation and binds it to the room, request and both public keys. The server relays public keys and ciphertext. The six-character code is a lookup value. Anyone who obtains or guesses it can join while the host is online. Redis rate-limits guesses across replicas, reserves codes atomically, expires each mapping with its room and removes the mapping on burn.
+
+Automatic short-code exchange does not verify the other browser's identity. It protects the keys from passive observation, but a malicious server could substitute public keys and intercept the invitation. Use a secure invitation link shared through a trusted channel when server-independent key confidentiality matters.
 
 ## Implementation
 

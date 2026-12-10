@@ -202,27 +202,25 @@ test("anonymous Ghost Rooms enforce access and expire across two replicas with R
     const codePath = path + "/code/" + pending.requestId;
     assert.equal((await request(first, path + "/code", { token: host.token })).requests[0].guestKey, codeGuest.publicKey);
     await request(second, codePath, { token: guest.token, status: 403 });
-    await request(first, codePath, { method: "POST", token: guest.token, body: { step: "deny" }, status: 403 });
+    const pendingView = await request(second, codePath, { token: pending.token });
+    assert.equal(pendingView.ciphertext, undefined);
     const hostExchange = await createCodeExchange();
-    const hostProof = await codeExchange(hostExchange, codeGuest.publicKey, id, pending.requestId, true);
-    await request(first, codePath, { method: "POST", token: host.token,
-        body: { step: "offer", publicKey: hostExchange.publicKey } });
-    const offered = await request(second, codePath, { token: pending.token });
-    assert.equal(offered.ciphertext, undefined);
-    const guestProof = await codeExchange(codeGuest, offered.hostKey, id, pending.requestId, false);
-    assert.equal(hostProof.safetyCode, guestProof.safetyCode);
-    const sealed = await sealCodeInvitation(code, hostProof);
-    await request(first, codePath, { method: "POST", token: host.token,
-        body: { step: "approve", ...sealed } });
-    const approval = await request(second, codePath, { token: pending.token });
-    const decrypted = await openCodeInvitation(approval, guestProof);
+    const hostSecrets = await codeExchange(hostExchange, codeGuest.publicKey, id, pending.requestId, true);
+    const envelopeBody = { publicKey: hostExchange.publicKey, ...await sealCodeInvitation(code, hostSecrets) };
+    await request(first, codePath, { method: "POST", token: guest.token, body: envelopeBody, status: 403 });
+    await request(first, codePath, { method: "POST", token: host.token, body: envelopeBody });
+    await request(second, codePath, { method: "POST", token: host.token, body: envelopeBody, status: 409 });
+    assert.deepEqual((await request(first, path + "/code", { token: host.token })).requests, []);
+    const response = await request(second, codePath, { token: pending.token });
+    const guestSecrets = await codeExchange(codeGuest, response.hostKey, id, pending.requestId, false);
+    const decrypted = await openCodeInvitation(response, guestSecrets);
     assert.equal(decrypted, code);
     const wrongExchange = await createCodeExchange();
-    await assert.rejects(openCodeInvitation(approval,
-        await codeExchange(wrongExchange, offered.hostKey, id, pending.requestId, false)));
-    const approvedGuest = await join(second, { room: host.room, invitation: parseInvitation(decrypted).invitation }, "Code Guest");
-    assert.equal(approvedGuest.member.nickname, "Code Guest");
-    await request(second, path + "/membership", { method: "DELETE", token: approvedGuest.token });
+    await assert.rejects(openCodeInvitation(response,
+        await codeExchange(wrongExchange, response.hostKey, id, pending.requestId, false)));
+    const codeMember = await join(second, { room: host.room, invitation: parseInvitation(decrypted).invitation }, "Code Guest");
+    assert.equal(codeMember.member.nickname, "Code Guest");
+    await request(second, path + "/membership", { method: "DELETE", token: codeMember.token });
 
     const plaintext = "sensitive browser-only message 🗝";
     const hostKey = await importRoomKey(roomKey);

@@ -227,5 +227,3 @@ input[type="checkbox"] { accent-color: var(--teal); }
     .ghost-sidebar { max-height: 28dvh; border-bottom: 1px solid var(--line); }
     .ghost-header h1 { flex-basis: 100%; }
 }
-
-.ghost-code-request { display: grid; gap: .45rem; margin-top: .55rem; }

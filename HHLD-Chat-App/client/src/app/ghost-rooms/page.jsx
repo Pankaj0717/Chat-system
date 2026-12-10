@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import TopBar from "../_components/TopBar";
-import { createCodeExchange, createInvitationCredential, createRoomKey, importRoomKey, invitationCode, parseInvitation, signInvitation } from "../crypto/ghost";
-import { CodeGuest } from "./CodeApproval";
+import { createInvitationCredential, createRoomKey, importRoomKey, invitationCode, parseInvitation, signInvitation } from "../crypto/ghost";
+import { exchangeCodeInvitation } from "./codeJoin";
 import GhostRoom from "./GhostRoom";
 
 import { ghostRequest } from "./ghostApi";
 
 export default function GhostRooms() {
-    const [codeRequest, setCodeRequest] = useState(null);
     const [session, setSession] = useState(null);
     const [pending, setPending] = useState("");
     const [error, setError] = useState("");
@@ -36,7 +35,6 @@ export default function GhostRooms() {
         const result = await ghostRequest("/" + roomId + "/join", {
             method: "POST", body: { nickname, challenge, proof }
         });
-        setCodeRequest(null);
         setSession({ ...result, key, code: invitationCode(roomId, invitation, roomKey) });
     }
 
@@ -63,11 +61,8 @@ export default function GhostRooms() {
             } else {
                 const value = invitationField.current.value.trim();
                 if (/^[A-HJ-NP-Z2-9]{6}$/i.test(value)) {
-                    const exchange = await createCodeExchange();
-                    const result = await ghostRequest("/code/request", {
-                        method: "POST", body: { nickname, code: value.toUpperCase(), publicKey: exchange.publicKey }
-                    });
-                    setCodeRequest({ ...result, exchange, nickname });
+                    const { invitation, roomId } = await exchangeCodeInvitation(value.toUpperCase(), nickname);
+                    await joinSecure(invitation, nickname, roomId);
                 } else {
                     await joinSecure(value, nickname);
                 }
@@ -94,7 +89,6 @@ export default function GhostRooms() {
                 <h1>Ghost Rooms</h1>
                 {notice && <p role="status" className="muted">{notice}</p>}
                 {error && <p role="alert" className="error">{error}</p>}
-                {codeRequest ? <CodeGuest request={codeRequest} onJoin={joinSecure} onCancel={() => setCodeRequest(null)} /> :
                 <div className="ghost-forms">
                     <form method="post" className="auth-card ghost-create" onSubmit={(event) => enter(event, "create")} aria-busy={pending === "create"}>
                         <h2>Create Room</h2>
@@ -123,7 +117,7 @@ export default function GhostRooms() {
                             {pending === "join" ? "Joining…" : "Join Room"}
                         </button>
                     </form>
-                </div>}
+                </div>
             </main>
         </div>
     );

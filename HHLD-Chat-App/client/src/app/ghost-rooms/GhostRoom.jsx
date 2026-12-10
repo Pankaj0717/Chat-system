@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CodeHost } from "./CodeApproval";
+import { useCodeSharing } from "./codeJoin";
 import io from "socket.io-client";
 import TopBar, { Avatar } from "../_components/TopBar";
 import { decryptGhostMessage, encryptGhostMessage } from "../crypto/ghost";
@@ -17,6 +17,7 @@ function countdown(milliseconds) {
 export default function GhostRoom({ session, onExit }) {
     const { room: initialRoom, member, token, key, code } = session;
     const { id } = initialRoom;
+    useCodeSharing(id, token, member.host && initialRoom.shortCode ? code : null);
     const [room, setRoom] = useState(initialRoom);
     const [remaining, setRemaining] = useState(initialRoom.expiresAt - initialRoom.serverTime);
     const [connected, setConnected] = useState(false);
@@ -180,7 +181,6 @@ export default function GhostRoom({ session, onExit }) {
                             ))}
                         </ul>
                     </details>
-                    {member.host && room.shortCode && <CodeHost roomId={id} token={token} invitation={code} />}
                 </aside>
                 <main className="conversation">
                     <header className="conversation-header ghost-header">

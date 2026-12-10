@@ -123,14 +123,14 @@ export function registerGhostRooms({ app, io, redis, channel }) {
         const { code, nickname, publicKey } = req.body || {};
         if (!exactFields(req.body, ["code", "nickname", "publicKey"]) ||
             typeof code !== "string" || !codePattern.test(code)) throw fail(400, "Invalid room code");
-        const name = label(nickname, 32, true);
+        label(nickname, 32, true);
         invitationVerifier(publicKey);
         const id = await redis.get(codeKey(code));
         if (!id) throw fail(404, "Room code unavailable");
         const token = random(32);
         const requestId = random(16);
         const result = await run("codeRequest", id, {
-            requestId, nickname: name, publicKey, credential: digest(token)
+            requestId, publicKey, credential: digest(token)
         }, undefined, code);
         res.status(201).json({ ...result, roomId: id, requestId, token });
     });
@@ -144,15 +144,11 @@ export function registerGhostRooms({ app, io, redis, channel }) {
     });
 
     router.post("/:id/code/:requestId", async (req, res) => {
-        const { step, publicKey, iv, ciphertext } = req.body || {};
-        if (step === "offer" && exactFields(req.body, ["step", "publicKey"])) {
-            invitationVerifier(publicKey);
-        } else if (step === "approve" && exactFields(req.body, ["step", "iv", "ciphertext"]) &&
-            encoded(iv, 12, 12) && encoded(ciphertext, 32, 1024)) {
-            // Only an authenticated ciphertext envelope is accepted.
-        } else if (step !== "deny" || !exactFields(req.body, ["step"])) {
-            throw fail(400, "Invalid approval");
+        if (!exactFields(req.body, ["publicKey", "iv", "ciphertext"]) ||
+            !encoded(req.body.iv, 12, 12) || !encoded(req.body.ciphertext, 32, 1024)) {
+            throw fail(400, "Invalid encrypted invitation");
         }
+        invitationVerifier(req.body.publicKey);
         res.json(await run("codeHost", req.params.id, {
             ...req.body, requestId: req.params.requestId, credential: bearer(req)
         }));
