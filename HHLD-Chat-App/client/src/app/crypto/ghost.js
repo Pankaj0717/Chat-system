@@ -87,17 +87,15 @@ export async function codeExchange(local, remote, roomId, requestId, host) {
         "spki", decode(remote), { name: "ECDH", namedCurve: "P-256" }, false, []
     );
     const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, local.privateKey, 256);
-    const material = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const material = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
     const peers = host ? [remote, local.publicKey] : [local.publicKey, remote];
     const context = encoder.encode(JSON.stringify(["ghost-code1", roomId, requestId, ...peers]));
     const salt = await crypto.subtle.digest("SHA-256", context);
-    const parameters = (purpose) => ({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode(purpose) });
-    const key = await crypto.subtle.deriveKey(parameters("invitation"), material,
-        { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    const safety = await crypto.subtle.deriveBits(parameters("safety-code"), material, 48);
-    const safetyCode = Array.from(new Uint8Array(safety), (byte) => byte.toString(16).padStart(2, "0"))
-        .join("").toUpperCase().match(/.{4}/g).join("-");
-    return { key, safetyCode, context };
+    const key = await crypto.subtle.deriveKey(
+        { name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("invitation") },
+        material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+    );
+    return { key, context };
 }
 
 export async function sealCodeInvitation(invitation, { key, context }) {

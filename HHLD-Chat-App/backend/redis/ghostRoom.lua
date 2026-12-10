@@ -55,16 +55,16 @@ if operation == 'codeRequest' then
     if redis.call('GET', KEYS[2]) ~= roomId then return fail(404, 'Room code unavailable') end
     local count = 0
     for id, request in pairs(room.requests) do
-        if request.expiresAt <= now then room.requests[id] = nil
-        elseif not request.denied and not request.ciphertext then count = count + 1 end
+        if not request.automatic or request.expiresAt <= now then room.requests[id] = nil
+        elseif not request.ciphertext then count = count + 1 end
     end
-    -- Bound storage even when approvals finish quickly.
+    -- Bound storage even when exchanges finish quickly.
     local total = 0
     for _ in pairs(room.requests) do total = total + 1 end
     if count >= 8 or total >= 32 then return fail(429, 'Too many room requests. Try again shortly.') end
     room.requests[input.requestId] = {
-        nickname = input.nickname, guestKey = input.publicKey, credential = input.credential,
-        expiresAt = math.min(now + 180000, room.expiresAt)
+        automatic = true, guestKey = input.publicKey, credential = input.credential,
+        expiresAt = math.min(now + 15000, room.expiresAt)
     }
     save(room)
     return '{"ok":true}'
@@ -72,11 +72,11 @@ end
 
 local request = room.requests and room.requests[input.requestId]
 if operation == 'codePoll' then
-    if not request or request.expiresAt <= now or request.credential ~= input.credential then
+    if not request or not request.automatic or request.expiresAt <= now or request.credential ~= input.credential then
         return fail(403, 'Room request unavailable')
     end
     return cjson.encode({
-        hostKey = request.hostKey, denied = request.denied,
+        hostKey = request.hostKey,
         iv = request.iv, ciphertext = request.ciphertext
     })
 end
@@ -108,28 +108,21 @@ if operation == 'codeList' or operation == 'codeHost' then
     if operation == 'codeList' then
         local requests = {}
         for id, pending in pairs(room.requests or {}) do
-            if pending.expiresAt > now and not pending.denied and not pending.ciphertext then
+            if pending.automatic and pending.expiresAt > now and not pending.ciphertext then
                 requests[#requests + 1] = {
-                    id = id, nickname = pending.nickname, guestKey = pending.guestKey, hostKey = pending.hostKey
+                    id = id, guestKey = pending.guestKey
                 }
             end
         end
         if #requests == 0 then return '{"requests":[]}' end
         return cjson.encode({requests = requests})
     end
-    if not request or request.expiresAt <= now or request.denied or request.ciphertext then
+    if not request or not request.automatic or request.expiresAt <= now or request.ciphertext then
         return fail(409, 'Room request unavailable')
     end
-    if input.step == 'offer' and not request.hostKey then
-        request.hostKey = input.publicKey
-    elseif input.step == 'approve' and request.hostKey then
-        request.iv = input.iv
-        request.ciphertext = input.ciphertext
-    elseif input.step == 'deny' then
-        request.denied = true
-    else
-        return fail(409, 'Room request changed')
-    end
+    request.hostKey = input.publicKey
+    request.iv = input.iv
+    request.ciphertext = input.ciphertext
     save(room)
     return '{"ok":true}'
 end
