@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useRouter } from "next/navigation";
 import io from "socket.io-client";
 import ChatUsers from "../_components/chatUsers";
+import TopBar, { Avatar } from "../_components/TopBar";
 import { useAuthStore } from "../zustand/useAuthStore";
 import { useUsersStore } from "../zustand/useUsersStore";
 import { useChatReceiverStore } from "../zustand/useChatReceiverStore";
@@ -13,13 +14,23 @@ import { CreateGroup, GroupMembers } from "./GroupControls";
 
 const authUrl = process.env.NEXT_PUBLIC_AUTH_URL;
 const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-const primary = "rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50";
+const messageTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 async function authRequest(path, method = "GET") {
     const response = await fetch(authUrl + path, { method, credentials: "include" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Account request failed");
     return data;
+}
+
+function getMessageDate(message) {
+    const id = String(message._id);
+    // Direct messages use MongoDB ObjectIds and do not have a createdAt field.
+    const timestamp = message.createdAt ?? message.timestamp ??
+        (!message.groupId && /^[a-f0-9]{24}$/i.test(id) ? parseInt(id.slice(0, 8), 16) * 1000 : null);
+    if (timestamp == null) return null;
+    const date = new Date(timestamp);
+    return Number.isFinite(date.getTime()) ? date : null;
 }
 
 const privateKey = () => JSON.parse(sessionStorage.getItem("chat-private-key"));
@@ -50,6 +61,11 @@ export default function Chat() {
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [draft, setDraft] = useState("");
     const [busy, setBusy] = useState(false);
+    const [signingOut, setSigningOut] = useState(false);
+    const [showConversations, setShowConversations] = useState(true);
+    const [loadedConversation, setLoadedConversation] = useState(null);
+    const conversationKey = groupId ? "group:" + groupId : chatReceiver ? "direct:" + chatReceiver : null;
+    const historyLoading = conversationKey && loadedConversation !== conversationKey;
     const [sending, setSending] = useState(false);
     const [error, setError] = useState("");
     const group = groups.find((entry) => entry._id === groupId);
@@ -59,6 +75,7 @@ export default function Chat() {
     }, [groupId, chatReceiver]);
 
     const resetConversation = useCallback(() => {
+        setLoadedConversation(null);
         setMessages([]);
         setBefore(null);
         setDraft("");
@@ -190,9 +207,10 @@ export default function Chat() {
                 if (active) setMessages((current) => mergeMessages(current, incoming));
             }
         };
-        load().catch((failure) => { if (active) setError(failure.message); });
+        load().catch((failure) => { if (active) setError(failure.message); })
+            .finally(() => { if (active) setLoadedConversation(conversationKey); });
         return () => { active = false; };
-    }, [ready, authName, groupId, chatReceiver, connectionVersion]);
+    }, [ready, authName, groupId, chatReceiver, connectionVersion, conversationKey]);
 
     async function loadOlder() {
         setLoadingOlder(true);
@@ -226,6 +244,7 @@ export default function Chat() {
                 resetConversation();
                 setCreating(false);
                 setGroupId(changed._id);
+                setShowConversations(false);
             } else if (action === "leave") {
                 resetConversation();
                 setGroupId(null);
@@ -289,7 +308,7 @@ export default function Chat() {
     }
 
     async function logout() {
-        setBusy(true);
+        setSigningOut(true);
         try {
             await authRequest("/auth/logout", "POST");
             socket.current?.close();
@@ -302,58 +321,103 @@ export default function Chat() {
             router.replace("/");
         } catch (failure) {
             setError(failure.message);
-            setBusy(false);
+            setSigningOut(false);
         }
     }
 
     const visibleMessages = messages.filter((message) => groupId ? message.groupId === groupId
         : !message.groupId && (message.sender === chatReceiver || message.receiver === chatReceiver));
 
-    if (!ready) return <div className="p-6">Restoring your chat session…</div>;
+    const conversationName = group?.name || (!groupId && chatReceiver) || "";
 
     return (
-        <div className="flex h-screen divide-x">
-            <aside className="w-1/3 overflow-auto sm:w-1/5">
-                <ChatUsers groups={groups} groupId={groupId} onCreate={() => setCreating(true)}
-                    onGroupSelect={(id) => { if (id !== groupId) resetConversation(); setError(""); setCreating(false); setGroupId(id); }}
-                    onDirectSelect={(username) => { if (groupId || username !== chatReceiver) resetConversation(); setError(""); setCreating(false); setGroupId(null); }} />
-            </aside>
-            <main className="flex min-w-0 flex-1 flex-col">
-                <header className="flex items-center justify-between gap-2 border-b p-4">
-                    <h1 className="break-all text-lg font-semibold">{group?.name || chatReceiver || "Chat"}</h1>
-                    <button type="button" disabled={busy} onClick={logout} className="rounded bg-red-700 px-3 py-2 text-white">
-                        Log out
-                    </button>
-                </header>
-                {creating && <CreateGroup users={users.filter((user) => user.username !== authName)}
-                    pending={busy} onCreate={(data) => groupAction("create", data)} onCancel={() => setCreating(false)} />}
-                {group && <GroupMembers key={groupId} group={group} users={users} username={authName}
-                    pending={busy} onChange={groupAction} />}
-                <section aria-label="Messages" className="flex-1 overflow-auto p-4">
-                    {group && before && (
-                        <button type="button" onClick={loadOlder} disabled={loadingOlder} className="text-blue-700 underline">
-                            Load older messages
-                        </button>
-                    )}
-                    {visibleMessages.map((message) => (
-                        <div key={message._id} className={"mb-3 " + (message.sender === authName ? "text-right" : "text-left")}>
-                            {group && <p className="text-xs text-slate-600">{message.sender}</p>}
-                            <p className="inline-block max-w-full whitespace-pre-wrap break-words rounded-xl bg-blue-100 px-3 py-2">
-                                {message.text}
-                            </p>
-                        </div>
-                    ))}
-                </section>
-                {error && <p role="alert" className="px-4 text-sm text-red-700">{error}</p>}
-                {(group || (!groupId && chatReceiver)) && (
-                    <form onSubmit={send} className="flex gap-2 p-4">
-                        <input aria-label="Message" placeholder={connected ? "Type your message" : "Connecting to chat…"}
-                            value={draft} onChange={(event) => setDraft(event.target.value)} disabled={sending}
-                            maxLength={16000} required className="min-w-0 flex-1 rounded border p-2" />
-                        <button disabled={!connected || sending} className={primary}>Send</button>
-                    </form>
-                )}
-            </main>
+        <div className="chat-shell">
+            <TopBar username={ready ? authName : ""} signingOut={signingOut}
+                onLogout={ready ? logout : undefined} />
+            {!ready ? <p className="session-status muted" role="status">Restoring your chat session…</p> : (
+                <div className="chat-layout" data-show-conversations={showConversations}>
+                    <aside className="sidebar" id="conversations">
+                        <ChatUsers groups={groups} groupId={groupId} onCreate={() => {
+                            setError("");
+                            setCreating(true);
+                            setShowConversations(false);
+                        }} onGroupSelect={(id) => {
+                            if (id !== groupId) resetConversation();
+                            setError("");
+                            setCreating(false);
+                            setGroupId(id);
+                            setShowConversations(false);
+                        }} onDirectSelect={(username) => {
+                            if (groupId || username !== chatReceiver) resetConversation();
+                            setError("");
+                            setCreating(false);
+                            setGroupId(null);
+                            setShowConversations(false);
+                        }} />
+                    </aside>
+                    <main className="conversation">
+                        <header className="conversation-header">
+                            <button type="button" className="secondary conversation-toggle"
+                                aria-controls="conversations" onClick={() => setShowConversations(true)}>
+                                ← Chats
+                            </button>
+                            {conversationName && !creating && <Avatar name={conversationName} />}
+                            <h1>{creating ? "New group" : conversationName || "Select a conversation"}</h1>
+                            <span className="muted connection-status" role="status">
+                                {connected ? "Connected" : "Connecting…"}
+                            </span>
+                        </header>
+                        {creating && <CreateGroup users={users.filter((user) => user.username !== authName)}
+                            pending={busy} onCreate={(data) => groupAction("create", data)} onCancel={() => {
+                                setCreating(false);
+                                if (!conversationName) setShowConversations(true);
+                            }} />}
+                        {!creating && group && <GroupMembers key={groupId} group={group} users={users}
+                            username={authName} pending={busy} onChange={groupAction} />}
+                        {!creating && <section aria-label="Messages" className="message-list">
+                            {group && before && (
+                                <button type="button" onClick={loadOlder} disabled={loadingOlder} className="secondary older-messages">
+                                    {loadingOlder ? "Loading…" : "Load older messages"}
+                                </button>
+                            )}
+                            {conversationName && !visibleMessages.length && !error && (
+                                <p className="empty-state muted" role="status">
+                                    {historyLoading ? "Loading messages…" : "No messages yet."}
+                                </p>
+                            )}
+                            {visibleMessages.map((message) => {
+                                const own = message.sender === authName;
+                                const date = getMessageDate(message);
+                                return (
+                                    <article key={message._id} className="message" data-own={own}>
+                                        {group && !own && <Avatar name={message.sender} />}
+                                        <div className="message-content">
+                                            {group && !own && <p className="message-meta muted">{message.sender}</p>}
+                                            <p className="message-bubble">{message.text}</p>
+                                            {date && (
+                                                <time className="message-meta muted" dateTime={date.toISOString()}>
+                                                    {messageTime.format(date)}
+                                                </time>
+                                            )}
+                                        </div>
+                                    </article>
+                                );
+                            })}
+                        </section>}
+                        {error && <p role="alert" className="error chat-error">{error}</p>}
+                        {!creating && conversationName && (
+                            <form onSubmit={send} className="composer" aria-busy={sending}>
+                                <input aria-label="Message" placeholder="Type a message" value={draft}
+                                    onChange={(event) => setDraft(event.target.value)} disabled={sending}
+                                    maxLength={16000} required />
+                                <button disabled={!connected || sending || !draft.trim()} className="primary">
+                                    {sending ? "Sending…" : "Send"}
+                                </button>
+                            </form>
+                        )}
+                    </main>
+                </div>
+            )}
         </div>
     );
 }

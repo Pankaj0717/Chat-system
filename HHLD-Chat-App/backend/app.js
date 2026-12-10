@@ -2,6 +2,7 @@ import express from "express";
 import http from "node:http";
 import { Server } from "socket.io";
 import cors from "cors";
+import { registerGhostRooms } from "./ghostRooms.js";
 import msgsRouter from "./routes/msgs.route.js";
 import { addMsgToConversation } from "./controllers/msgs.controller.js";
 import { isEncryptedDirectMessage } from "./directEnvelope.js";
@@ -9,22 +10,25 @@ import { authRequest, requireChatUser } from "./chatAuth.js";
 import { deliverGroupMessage, groupRouter, messageView, saveGroupMessage } from "./groups.js";
 
 
-export async function createChatServer({ subscribe, publish, origin, ready = async () => {}, channel = "chat:events:v1" }) {
+export async function createChatServer({ subscribe, publish, redis, origin, ready = async () => {}, channel = "chat:events:v1" }) {
     const app = express();
     app.use(cors({ origin }));
-    app.use(express.json({ limit: "64kb" }));
     const server = http.createServer(app);
     const io = new Server(server, {
         cors: { origin },
         allowRequest: (req, done) => done(null, !req.headers.origin || [].concat(origin).includes(req.headers.origin))
     });
 
+    const ghostRelay = redis && registerGhostRooms({ app, io, redis, channel });
+    app.use(express.json({ limit: "64kb" }));
     const publishEvent = (event) => publish(channel, JSON.stringify(event));
     const userRoom = (username) => "chat-user:" + username;
     const notifyGroups = (users) => publishEvent({ type: "groups", users });
 
     async function relay(event) {
-        if (event.type === "direct") {
+        if (typeof event.type === "string" && event.type.startsWith("ghost ")) {
+            ghostRelay?.(event);
+        } else if (event.type === "direct") {
             if (isEncryptedDirectMessage(event.message)) {
                 io.to(userRoom(event.message.receiver)).emit("chat msg", event.message);
             }
